@@ -38,6 +38,7 @@ Migrations that exist for SQL backend:
 
    migrations/sql/schema.rst
    migrations/sql/ApdbSql.rst
+   migrations/sql/ApdbSqlReplica.rst
 
 Migrations that exist for Cassandra backend:
 
