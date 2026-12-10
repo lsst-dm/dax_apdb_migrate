@@ -34,3 +34,16 @@ This schema upgrade adds ``ApdbUpdateRecordChunks`` table used for replicating c
 An example command for applying the schema upgrade::
 
     $ apdb-migrate-cassandra upgrade <apdb-config> ApdbCassandraReplica_1.1.1
+
+
+Upgrade from 1.1.1 to 1.2.0
+===========================
+
+Migration script: `ApdbCassandraReplica_1.2.0.py <https://github.com/lsst-dm/dax_apdb_migrate/blob/main/migrations/cassandra/ApdbCassandraReplica/ApdbCassandraReplica_1.2.0.py>`_
+
+This schema upgrade updates some records in ``ApdbUpdateRecordChunks`` table by adding ``validityStartMjdTai`` field to payload structure.
+Some records in that table can be removed it it is found that their corresponding entries in ``DiaObjectChunks2`` table are missing (this can happen due to known consistency issues).
+
+An example command for applying the schema upgrade::
+
+    $ apdb-migrate-cassandra upgrade <apdb-config> ApdbCassandraReplica_1.2.0
