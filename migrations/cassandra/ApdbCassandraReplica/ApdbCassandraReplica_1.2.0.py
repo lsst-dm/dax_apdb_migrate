@@ -14,8 +14,6 @@ from collections import Counter, defaultdict
 from itertools import pairwise
 from typing import Any, NamedTuple, cast
 
-import cassandra.concurrent
-
 from lsst.dax.apdb.cassandra.queries import Column as C  # noqa: N817
 from lsst.dax.apdb.cassandra.queries import Delete, Select, Update
 from lsst.dax.apdb_migrate.cassandra.context import Context
@@ -62,10 +60,9 @@ def upgrade() -> None:
         _LOG.debug("chunks to check: %s", chunks_ids)
         records_to_update, records_to_drop = _find_validity(ctx, update_records, chunks_ids)
 
-        if not ctx.dry_run:
-            _update_records(ctx, records_to_update)
-            if records_to_drop:
-                _drop_records(ctx, records_to_drop)
+        _update_records(ctx, records_to_update)
+        if records_to_drop:
+            _drop_records(ctx, records_to_drop)
 
 
 def downgrade() -> None:
@@ -88,8 +85,7 @@ def downgrade() -> None:
         for rec in update_records:
             rec.update_payload.pop("validityStartMjdTai", None)
 
-        if not ctx.dry_run:
-            _update_records(ctx, update_records)
+        _update_records(ctx, update_records)
 
 
 class ReplicaChunk(NamedTuple):
@@ -161,14 +157,7 @@ def _read_update_records(ctx: Context, chunks: list[ReplicaChunk]) -> list[Updat
         for subchunk in range(config["replica_sub_chunk_count"]):
             queries.append((statement, (chunk.id, subchunk)))
 
-    results = cassandra.concurrent.execute_concurrent(
-        ctx.session,
-        queries,
-        results_generator=True,
-        raise_on_first_error=True,
-        concurrency=100,
-        execution_profile="read_named_tuples",
-    )
+    results = ctx.query_concurrent(queries, execution_profile="read_named_tuples")
 
     counts: Counter = Counter()
     records = []
@@ -212,14 +201,7 @@ def _find_validity(
 
     dia_object_ids = {rec.update_payload["diaObjectId"] for rec in records}
 
-    results = cassandra.concurrent.execute_concurrent(
-        ctx.session,
-        queries,
-        results_generator=True,
-        raise_on_first_error=True,
-        concurrency=100,
-        execution_profile="read_named_tuples",
-    )
+    results = ctx.query_concurrent(queries, execution_profile="read_named_tuples")
 
     validityStarts: dict[int, list[tuple[int, float]]] = defaultdict(list)
     for success, result in results:
@@ -318,14 +300,7 @@ def _update_records(ctx: Context, records_to_update: list[UpdateRecord]) -> None
         )
 
     _LOG.info("Executing %d update statements on existing records.", len(queries))
-    results = cassandra.concurrent.execute_concurrent(
-        ctx.session,
-        queries,
-        results_generator=True,
-        raise_on_first_error=True,
-        concurrency=100,
-        execution_profile="write",
-    )
+    results = ctx.update_concurrent(queries, execution_profile="write")
 
     for success, result in results:
         if not success:
@@ -361,14 +336,7 @@ def _drop_records(ctx: Context, records_to_drop: list[UpdateRecord]) -> None:
         )
 
     _LOG.info("Executing %d delete statements on existing records.", len(queries))
-    results = cassandra.concurrent.execute_concurrent(
-        ctx.session,
-        queries,
-        results_generator=True,
-        raise_on_first_error=True,
-        concurrency=100,
-        execution_profile="write",
-    )
+    results = ctx.update_concurrent(queries, execution_profile="write")
 
     for success, result in results:
         if not success:

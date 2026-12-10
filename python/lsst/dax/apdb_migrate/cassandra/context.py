@@ -25,11 +25,12 @@ __all__ = ("Context",)
 
 import json
 import logging
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Generator, Iterable, Mapping, Sequence
 from contextlib import ExitStack
 from typing import TYPE_CHECKING, Any, Literal
 
 import alembic
+from cassandra.cluster import EXEC_PROFILE_DEFAULT
 
 from .. import revision
 from .apdb_metadata import ApdbMetadata
@@ -60,6 +61,23 @@ class DryRunSession:
 
     def execute(self, query: Any, parameters: Any | None = None, timeout: Any = object()) -> Any:
         _LOG.info("Query: '%s', parameters: %s", query, parameters)
+
+    def execute_concurrent(
+        self,
+        statements_and_parameters: list[tuple[str | cassandra.query.Statement, tuple]],
+        concurrency: int = 100,
+        raise_on_first_error: bool = True,
+        results_generator: bool = False,
+        execution_profile: Any = EXEC_PROFILE_DEFAULT,
+    ) -> Generator[tuple[bool, Any]]:
+        _LOG.info("Executing %d concurrent queries.", len(statements_and_parameters))
+        if statements_and_parameters:
+            _LOG.info(
+                " - First query: '%s', parameters: %s",
+                statements_and_parameters[0][0],
+                statements_and_parameters[0][1],
+            )
+        yield True, []
 
     def prepare(self, query: str) -> Any:
         return self.session_for_prepare.prepare(query)
@@ -246,6 +264,37 @@ class Context:
         else:
             return self._query_session.execute(query, parameters, timeout=timeout)
 
+    def query_concurrent(
+        self,
+        statements_and_parameters: list[tuple[str | cassandra.query.Statement, tuple]],
+        concurrency: int = 100,
+        raise_on_first_error: bool = True,
+        execution_profile: Any = EXEC_PROFILE_DEFAULT,
+    ) -> Generator[tuple[bool, Any]]:
+        """Run many queries concurrently against Cassandra backend, should only
+        be used to execute SELECT queries.
+
+        Parameters
+        ----------
+        statements_and_parameters
+            List of queries and their parameters.
+        concurrency
+            Number of queries to execute concurrently.
+        raise_on_first_error
+            If `True` execution will stop after the first failed statement.
+        execution_profile
+            Execution profile to use for queries.
+        """
+        self._check_context()
+        assert self._query_session is not None
+        return self._query_session.execute_concurrent(
+            statements_and_parameters,
+            concurrency=concurrency,
+            raise_on_first_error=raise_on_first_error,
+            results_generator=True,
+            execution_profile=execution_profile,
+        )
+
     def update(
         self, query: str | cassandra.query.Statement, parameters: Sequence | Mapping | None = None
     ) -> Any:
@@ -262,6 +311,37 @@ class Context:
         self._check_context()
         assert self._update_session is not None
         return self._update_session.execute(query, parameters)
+
+    def update_concurrent(
+        self,
+        statements_and_parameters: list[tuple[str | cassandra.query.Statement, tuple]],
+        concurrency: int = 100,
+        raise_on_first_error: bool = True,
+        execution_profile: Any = EXEC_PROFILE_DEFAULT,
+    ) -> Generator[tuple[bool, Any]]:
+        """Run many queries against Cassandra backend or print the query if
+        dry-run option is set, should be used to execute modifying queries.
+
+        Parameters
+        ----------
+        statements_and_parameters
+            List of queries and their parameters.
+        concurrency
+            Number of queries to execute concurrently.
+        raise_on_first_error
+            If `True` execution will stop after the first failed statement.
+        execution_profile
+            Execution profile to use for queries.
+        """
+        self._check_context()
+        assert self._update_session is not None
+        return self._update_session.execute_concurrent(
+            statements_and_parameters,
+            concurrency=concurrency,
+            raise_on_first_error=raise_on_first_error,
+            results_generator=True,
+            execution_profile=execution_profile,
+        )
 
     def get_apdb_config(self) -> dict[str, Any]:
         """Return frozen part of APDB config from metadata."""
