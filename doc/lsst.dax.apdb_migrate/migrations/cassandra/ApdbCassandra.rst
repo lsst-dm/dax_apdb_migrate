@@ -126,3 +126,16 @@ The script requires two additional parameters:
 An example command for applying the schema upgrade::
 
     $ apdb-migrate-cassandra upgrade --options data-source=DiaObject --options num-partitions=100 <apdb-config> ApdbCassandra_1.3.0
+
+
+Upgrade from 1.3.0 to 1.4.0
+===========================
+
+Migration script: `ApdbCassandra_1.4.0.py <https://github.com/lsst-dm/dax_apdb_migrate/blob/main/migrations/cassandra/ApdbCassandra/ApdbCassandra_1.4.0.py>`_
+
+``ApdbCassandra`` code was changed to not populate ``DiaSourceToPartition`` table.
+This migration deletes existing ``DiaSourceToPartition`` table from database.
+
+An example command for applying the schema upgrade::
+
+    $ apdb-migrate-cassandra upgrade <apdb-config> ApdbCassandra_1.4.0
